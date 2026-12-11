@@ -16,9 +16,11 @@
 
 package org.springframework.messaging.simp.stomp;
 
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Collection;
 import java.util.List;
 
 import org.junit.Test;
@@ -202,6 +204,20 @@ public class BufferingStompDecoderTests {
 		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 128);
 		String payload = "SEND\na:alpha\\\n\nMessage body\0";
 		stompDecoder.decode(toByteBuffer(payload));
+	}
+
+	@Test
+	public void emptyChunksAreIgnored() throws Exception {
+		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 128);
+
+		assertEquals(0, stompDecoder.decode(toByteBuffer("SEND\ncontent-length:40\n\naaaaa")).size());
+		for (int i = 0; i < 100; i++) {
+			assertEquals(0, stompDecoder.decode(toByteBuffer("")).size());
+		}
+
+		Field chunksField = BufferingStompDecoder.class.getDeclaredField("chunks");
+		chunksField.setAccessible(true);
+		assertEquals(1, ((Collection<?>) chunksField.get(stompDecoder)).size());
 	}
 
 	private ByteBuffer toByteBuffer(String chunk) {
