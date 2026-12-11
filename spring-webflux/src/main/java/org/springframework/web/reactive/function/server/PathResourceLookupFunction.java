@@ -18,6 +18,8 @@ package org.springframework.web.reactive.function.server;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Function;
 
@@ -71,6 +73,9 @@ class PathResourceLookupFunction implements Function<ServerRequest, Mono<Resourc
 		if (!StringUtils.hasLength(path) || isInvalidPath(path)) {
 			return Mono.empty();
 		}
+		if (isInvalidEncodedPath(path)) {
+			return Mono.empty();
+		}
 
 		try {
 			Resource resource = this.location.createRelative(path);
@@ -101,6 +106,35 @@ class PathResourceLookupFunction implements Function<ServerRequest, Mono<Resourc
 			}
 		}
 		return (slash ? "/" : "");
+	}
+
+	/**
+	 * Check whether the given (already decoded once) path still contains
+	 * encoded sequences that decode to an invalid path.
+	 * @param path the path to validate
+	 * @return {@code true} if the path is invalid, {@code false} otherwise
+	 */
+	private boolean isInvalidEncodedPath(String path) {
+		if (path.contains("%")) {
+			try {
+				// Guard against multiple levels of encoding
+				String decodedPath = URLDecoder.decode(path, StandardCharsets.UTF_8.name());
+				if (isInvalidPath(decodedPath)) {
+					return true;
+				}
+				decodedPath = processPath(decodedPath);
+				if (isInvalidPath(decodedPath)) {
+					return true;
+				}
+				if (decodedPath.contains("../") || decodedPath.contains("..\\")) {
+					return true;
+				}
+			}
+			catch (IllegalArgumentException | UnsupportedEncodingException ex) {
+				// May not be possible to decode...
+			}
+		}
+		return false;
 	}
 
 	private boolean isInvalidPath(String path) {
@@ -147,8 +181,23 @@ class PathResourceLookupFunction implements Function<ServerRequest, Mono<Resourc
 		if (!resourcePath.startsWith(locationPath)) {
 			return false;
 		}
-		if (resourcePath.contains("%") && StringUtils.uriDecode(resourcePath, StandardCharsets.UTF_8).contains("../")) {
-			return false;
+		if (resourcePath.contains("%")) {
+			String decodedPath = StringUtils.uriDecode(resourcePath, StandardCharsets.UTF_8);
+			if (decodedPath.contains("../")) {
+				return false;
+			}
+			if (decodedPath.contains("%")) {
+				try {
+					// Guard against multiple levels of encoding
+					decodedPath = URLDecoder.decode(decodedPath, StandardCharsets.UTF_8.name());
+					if (decodedPath.contains("../") || decodedPath.contains("..\\")) {
+						return false;
+					}
+				}
+				catch (IllegalArgumentException | UnsupportedEncodingException ex) {
+					// May not be possible to decode...
+				}
+			}
 		}
 		return true;
 	}
